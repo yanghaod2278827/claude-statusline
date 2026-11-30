@@ -1,5 +1,5 @@
 {
-  "_comment": "DeepSeek via the Anthropic-compatible endpoint. Copy to ~/.claude/statusline.json. Rates are CNY per 1M tokens: [cache-hit, input, output], OFF-PEAK, from the official price sheet (verified 2026-10-30). Peak = 2x, weekdays 09:00-12:00 / 14:00-18:00 Beijing time. The `holidays` list is China's 2026 public holidays (国办发明电〔2025〕7号); append each year's notice when it is published, or delete the key to ignore holidays.",
+  "_comment": "DeepSeek via the Anthropic-compatible endpoint. Copy to ~/.claude/statusline.json. Rates are CNY per 1M tokens: [cache-hit, input, output], OFF-PEAK, from the official price sheet (verified 2026-10-30). Peak = 2x, weekdays 09:00-12:00 / 14:00-18:00 Beijing time. The `holidays` list is China's public holidays through 2027 (国办发明电〔2025〕7号 / 〔2026〕10号); append each year's notice when it is published, or delete the key to ignore holidays.",
 
   "currency": { "symbol": "￥", "code": "CNY" },
 
@@ -22,7 +22,14 @@
       "2026-05-01..2026-05-05",
       "2026-06-19..2026-06-21",
       "2026-09-25..2026-09-27",
-      "2026-10-01..2026-10-07"
+      "2026-10-01..2026-10-07",
+      "2027-01-01..2027-01-03",
+      "2027-02-05..2027-02-13",
+      "2027-04-03..2027-04-05",
+      "2027-05-01..2027-05-05",
+      "2027-06-09",
+      "2027-09-15",
+      "2027-10-01..2027-10-07"
     ]
   },
 
