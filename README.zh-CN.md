@@ -20,7 +20,7 @@ deepseek-flash │ ￥1.23 │ 余 ￥200.00 │ 16.9M tok · 40 轮 │ ctx 64K
 - **峰谷价**——部分服务商工作时段翻倍收费。这里显示的是逐请求、按当时费率算出的**实付**金额。
 - **法定节假日**——服务商在全天按平峰计价的日期（DeepSeek 排除中国法定节假日）。日期区间可配置，不是写死的日历。
 - **正确的 token 总数**。Claude Code 对同一个响应会**按 content block 分行写入**（thinking / text / tool_use 各一行），每行 `usage` 完全相同。按行统计会虚高约 2.4 倍；这里按 `message.id` 去重，一个响应只计一次。
-- **精确的上下文占用**——有 `context_window.used_percentage` 时直接用 Claude Code 的官方值；进度条用 1/8 方块，1M 窗口不会整场都卡在「0 格」。
+- **精确的上下文占用**——用真实上下文 token（`total_input_tokens`）对照模型整窗（`context_window_size`）显示；进度条用 1/8 方块，1M 窗口不会整场都卡在「0 格」。兼容 Claude Code 2.1.336+：其 `used_percentage` 按 auto-compact 窗口而非整窗计算。
 - **缓存命中率**——很多服务商命中 token 只收未命中的 1/50，命中率下滑是账单失控的早期信号。
 - **生成速率**——**感知速度**（含排队与首字延迟），统一带 `≈` 前缀，避免被误解成纯解码吞吐。
 - **账户余额**——支持余额接口的服务商可显示，并在两次轮询之间做线性推算，让余额与花费同帧变化，而不是每两分钟跳一次。
@@ -151,6 +151,8 @@ cp examples/deepseek.json ~/.claude/statusline.json
 
 **速度。** 记录已读字节偏移实现增量扫描，state 只留最近 8 个会话，写入用 `os.replace` 原子替换——状态栏是并发高频调用的，直接写会互相截断。
 
+**上下文。** Claude Code 2.1.336 起，`context_window.used_percentage` 按 auto-compact 窗口（如 500K）计算，而 `context_window_size` 仍是模型整窗（1M）。因此用 `pct × window` 反推绝对值会让 token 数翻倍。状态栏改用 `total_input_tokens` 作为真实值、除以 `context_window_size` 算百分比；不含 `total_input_tokens` 的旧 payload 沿用原算法。
+
 ## 环境要求
 
 Python 3.8+，无第三方依赖。Linux / macOS / Windows 均可（含 Windows 代码页陷阱：不重设 `sys.stdout` 编码，UTF-8 状态栏会静默渲染成空白）。
@@ -158,11 +160,11 @@ Python 3.8+，无第三方依赖。Linux / macOS / Windows 均可（含 Windows 
 ## 开发
 
 ```bash
-python3 tests/test_statusline.py   # 24 条断言，仅用标准库
+python3 tests/test_statusline.py   # 25 条断言，仅用标准库
 python3 docs/make_demo.py          # 由示例运行输出重新生成 docs/demo.svg
 ```
 
-测试覆盖：消息去重、峰谷倍率、周末与法定节假日判定、生成速率、紧凑/美化两种转录格式、上下文计算、余额推算的 5 个边界、以及「绝不把 traceback 打进状态栏」。
+测试覆盖：消息去重、峰谷倍率、周末与法定节假日判定、生成速率、紧凑/美化两种转录格式、上下文计算（含 2.1.336+ auto-compact 窗口语义的 payload）、余额推算的 5 个边界、以及「绝不把 traceback 打进状态栏」。
 
 ## 许可
 

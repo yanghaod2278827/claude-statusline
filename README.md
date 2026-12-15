@@ -20,7 +20,7 @@ Two hours into a long session, the question is **how much is this costing, and a
 - **Peak / off-peak pricing** — some providers charge double during business hours. The cost shown is what you'd actually be billed, request by request.
 - **Public holidays** — days the provider bills off-peak regardless of weekday (DeepSeek excludes Chinese statutory holidays). Configurable date ranges, not a hardcoded calendar.
 - **Correct token totals.** Claude Code writes one transcript line *per content block* (thinking / text / tool_use) for the same response, each repeating the full `usage` object. Counting lines inflates totals by ~2.4×. This counts `message.id` once.
-- **Precise context usage** — uses Claude Code's own `context_window.used_percentage` when available, with a 1/8-block bar so a 1M window doesn't look frozen at zero.
+- **Precise context usage** — shows the real context tokens (`total_input_tokens`) against the model's full window (`context_window_size`), with a 1/8-block bar so a 1M window doesn't look frozen at zero. Handles Claude Code 2.1.336+, where `used_percentage` is relative to the auto-compact window instead of the full window.
 - **Cache hit ratio** — on many providers a cache-hit token costs 1/50 of a miss; a dropping ratio is an early warning.
 - **Token rate** — a *perceived* speed (includes queueing and time-to-first-token), labelled `≈` so it isn't mistaken for raw decode throughput.
 - **Account balance** for providers with a balance endpoint, mathematically extrapolated between polls so it moves with the cost counter instead of jumping every two minutes.
@@ -151,6 +151,8 @@ Leave `balance` out if your provider has no balance endpoint — nothing else ch
 
 **Speed.** State is appended incrementally (a stored byte offset), capped at the 8 most recent sessions, and written atomically (`os.replace`) because the status line is invoked concurrently and often.
 
+**Context.** Since Claude Code 2.1.336, `context_window.used_percentage` counts against the auto-compact window (e.g. 500K) while `context_window_size` stays the model's full window (1M). Using `pct × window` as the absolute would therefore double the token count. The status line uses `total_input_tokens` for the absolute and divides by `context_window_size`; payloads without `total_input_tokens` keep the legacy calculation.
+
 ## Requirements
 
 Python 3.8+. No third-party packages. Works on Linux, macOS, and Windows — including the Windows console-code-page trap, where a UTF-8 status line silently renders blank unless `sys.stdout` is reconfigured.
@@ -158,11 +160,11 @@ Python 3.8+. No third-party packages. Works on Linux, macOS, and Windows — inc
 ## Development
 
 ```bash
-python3 tests/test_statusline.py   # 24 assertions, stdlib only
+python3 tests/test_statusline.py   # 25 assertions, stdlib only
 python3 docs/make_demo.py          # regenerates docs/demo.svg from a sample run
 ```
 
-The tests cover message deduplication, peak multipliers, weekend and public-holiday handling, token rate, compact vs pretty-printed transcripts, context math, the five balance-extrapolation edge cases, and "never print a traceback into the status line".
+The tests cover message deduplication, peak multipliers, weekend and public-holiday handling, token rate, compact vs pretty-printed transcripts, context math (including the 2.1.336+ auto-compact-window payload), the five balance-extrapolation edge cases, and "never print a traceback into the status line".
 
 ## License
 
