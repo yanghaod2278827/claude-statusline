@@ -198,6 +198,15 @@ def test_context(tmp):
                'context_window': {'context_window_size': 1000000, 'used_percentage': 40}}
     line = render(tmp, payload)
     check('400K/1M' in line and '40%' in line, 'context from payload -> 400K/1M 40%', line)
+    # Claude Code >= 2.1.336: used_percentage is relative to the auto-compact
+    # window (500K), context_window_size stays 1M. 250K real tokens -> 25% of 1M.
+    payload = {'transcript_path': tp,
+               'context_window': {'context_window_size': 1000000,
+                                  'total_input_tokens': 250000,
+                                  'used_percentage': 50}}
+    line = render(tmp, payload)
+    check('250K/1M' in line and '25%' in line,
+          'context with auto-compact pct -> 250K/1M 25%', line)
 
 
 def test_balance(tmp):

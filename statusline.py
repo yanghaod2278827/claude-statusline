@@ -604,6 +604,7 @@ def main():
     # and used_percentage). used_percentage is null before the first API call.
     cw = payload.get('context_window') or {}
     pct = cw.get('used_percentage')
+    tot = cw.get('total_input_tokens')
     if force_win:
         # A different reference window makes Claude's percentage meaningless;
         # mixing them yields "32K/200K … 6.8%" style contradictions.
@@ -611,11 +612,18 @@ def main():
     elif cw.get('context_window_size'):
         window = cw['context_window_size']
     ctx_est = st.get('ctx', 0)
-    if pct is None:
+    # Claude Code >= 2.1.336 computes used_percentage against the auto-compact
+    # window (e.g. 500K), while context_window_size stays the full model window
+    # (1M). Deriving tokens from pct * window would then double the absolute.
+    # total_input_tokens is the real context size; show it over the full window.
+    if isinstance(tot, (int, float)) and tot > 0:
+        used_tok = tot
+        pct = (used_tok / window * 100) if window else None
+    elif pct is None:
         pct = (ctx_est / window * 100) if window else 0
         used_tok = ctx_est                  # both from the same estimate
     else:
-        used_tok = pct / 100 * window       # derive the absolute from the official %
+        used_tok = pct / 100 * window       # legacy payload: derive from official %
     c = RED if pct >= 80 else (YELLOW if pct >= 50 else GREEN)
 
     # Cache hit ratio: official prompt_cache.hit_ratio when present, else the
