@@ -254,6 +254,53 @@ def test_balance(tmp):
     check(bal is not None and abs(bal - 0.00) < 0.005, 'clamped at zero', str(bal))
 
 
+def test_compact_hint(tmp):
+    """Speed trigger: rolling median of the last 5 valid turns > 20s for two
+    consecutive windows, context >= 180K -> red 'slow Ns -> /compact' hint."""
+    from datetime import datetime, timedelta, timezone
+    tz8 = timezone(timedelta(hours=8))
+
+    def build(name, turns=6, out=300, lat_s=25):
+        tp = os.path.join(tmp, name)
+        recs, t = [], datetime(2026, 9, 30, 12, 0, 0, tzinfo=tz8)
+        for i in range(turns):
+            recs.append({'type': 'user', 'timestamp': t.isoformat()})
+            t = t + timedelta(seconds=lat_s)
+            recs.append(assistant('mh%d' % i, t.isoformat(), 'deepseek-flash',
+                                  n_in=100, n_out=out, n_hit=220000))
+            t = t + timedelta(seconds=1)
+        write_transcript(tp, recs)
+        return tp
+
+    def payload(tp, ctx=230000):
+        return {'transcript_path': tp,
+                'context_window': {'context_window_size': 1000000,
+                                   'total_input_tokens': ctx}}
+
+    tp = build('hint_slow.jsonl')
+    line = render(tmp, payload(tp), DEEPSEEK)
+    check('slow 25s -> /compact' in line, 'compact hint: 6 slow turns at 230K', line)
+    state = json.load(open(os.path.join(tmp, 'data', 'state.json'), encoding='utf-8'))
+    ring = (state.get(tp) or {}).get('lat') or []
+    check(len(ring) == 6 and ring[0][0] == 300 and ring[0][1] == 25000,
+          'compact hint: state.lat ring stores [out, ms]', str(ring[:2]))
+
+    tp5 = build('hint_five.jsonl', turns=5)
+    line = render(tmp, payload(tp5), DEEPSEEK)
+    check('-> /compact' not in line, 'compact hint: 5 samples < window+1, silent', line)
+
+    line = render(tmp, payload(tp, ctx=150000), DEEPSEEK)
+    check('-> /compact' not in line, 'compact hint: ctx below floor (150K), silent', line)
+
+    tp_fast = build('hint_fast.jsonl', lat_s=3)
+    line = render(tmp, payload(tp_fast), DEEPSEEK)
+    check('-> /compact' not in line, 'compact hint: fast turns (3s), silent', line)
+
+    tp_big = build('hint_big.jsonl', out=1500)
+    line = render(tmp, payload(tp_big), DEEPSEEK)
+    check('-> /compact' not in line, 'compact hint: out > 1000 excluded, silent', line)
+
+
 def test_robustness(tmp):
     """Never crash, never print a traceback into the status line."""
     tp = os.path.join(tmp, 'ok.jsonl')
@@ -273,7 +320,7 @@ def test_robustness(tmp):
 def main():
     tests = [test_cost_dedup, test_peak_multiplier, test_weekend_not_peak,
              test_holidays, test_token_rate, test_compact_json, test_passthrough,
-             test_context, test_balance, test_robustness]
+             test_context, test_compact_hint, test_balance, test_robustness]
     for i, fn in enumerate(tests):
         tmp = tempfile.mkdtemp(prefix='sl_test_%d_' % i)
         try:

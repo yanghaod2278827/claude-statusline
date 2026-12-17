@@ -84,8 +84,9 @@ python3 install.py --provider deepseek    # 额外写入 DeepSeek 配置
   "peak": { "multiplier": 2.0, "weekdays_only": true, "windows": [[9, 12], [14, 18]],
             "holidays": ["2026-10-01..2026-10-07"] },
   "balance": { "url": "{base}/user/balance", "format": "deepseek", "ttl": 120, "retry": 120 },
-  "labels": { "balance": "余", "turns": "轮", "peak": "◉ 高峰", "offpeak": "○ 平峰" },
-  "show": { "session_name": true, "cache_hit": true, "balance": true, "token_rate": true },
+  "labels": { "balance": "余", "turns": "轮", "peak": "◉ 高峰", "offpeak": "○ 平峰", "compact_hint": "慢 {s}s/轮·建议压" },
+  "show": { "session_name": true, "cache_hit": true, "balance": true, "token_rate": true, "compact_hint": true },
+  "compact_hint": { "floor_tokens": 180000, "slow_seconds": 20, "window": 5, "min_out": 100, "max_out": 1000 },
   "rate_mode": "turn"
 }
 ```
@@ -100,7 +101,9 @@ python3 install.py --provider deepseek    # 额外写入 DeepSeek 配置
 | `balance.url` | `{base}` 展开为 `ANTHROPIC_BASE_URL` 去掉末尾 `/anthropic` 的部分。 |
 | `balance.format` | `"deepseek"` 取 `balance_infos[0].total_balance`；`"path"` 按点路径取（如 `"data.credits"`）。 |
 | `balance.ttl` / `retry` | 刷新间隔 / 失败后的重试间隔（秒）。查询在**分离的子进程**里做，绝不阻塞渲染。 |
-| `labels` | 任意文案，方便用任何语言显示。 |
+| `labels` | 任意文案，方便用任何语言显示。`labels.compact_hint` 里的 `{s}` 会替换成中位延迟秒数。 |
+| `show.compact_hint` | 是否显示速度触发的压缩提示段（默认 `true`）。 |
+| `compact_hint` | 速度触发：最近 `window` 个有效轮次（输出 token 在 `[min_out, max_out]`）的中位延迟连续两个窗口超过 `slow_seconds` 且上下文 ≥ `floor_tokens` 时，追加红色提示。可选的 `UserPromptSubmit` hook 读取 `state.json` 用同一规则。 |
 | `rate_mode` | `turn`（最近一轮）或 `avg`（会话平均，需要 `cost.total_api_duration_ms`）。 |
 
 ### DeepSeek
@@ -160,11 +163,11 @@ Python 3.8+，无第三方依赖。Linux / macOS / Windows 均可（含 Windows 
 ## 开发
 
 ```bash
-python3 tests/test_statusline.py   # 25 条断言，仅用标准库
+python3 tests/test_statusline.py   # 31 条断言，仅用标准库
 python3 docs/make_demo.py          # 由示例运行输出重新生成 docs/demo.svg
 ```
 
-测试覆盖：消息去重、峰谷倍率、周末与法定节假日判定、生成速率、紧凑/美化两种转录格式、上下文计算（含 2.1.336+ auto-compact 窗口语义的 payload）、余额推算的 5 个边界、以及「绝不把 traceback 打进状态栏」。
+测试覆盖：消息去重、峰谷倍率、周末与法定节假日判定、生成速率、紧凑/美化两种转录格式、上下文计算（含 2.1.336+ auto-compact 窗口语义的 payload）、速度触发的压缩提示（state 环缓冲、触发条件、静默边界）、余额推算的 5 个边界、以及「绝不把 traceback 打进状态栏」。
 
 ## 许可
 

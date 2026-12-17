@@ -84,8 +84,9 @@ Everything is optional. The script merges (in order) the first file it finds amo
   "peak": { "multiplier": 2.0, "weekdays_only": true, "windows": [[9, 12], [14, 18]],
             "holidays": ["2026-10-01..2026-10-07"] },
   "balance": { "url": "{base}/user/balance", "format": "deepseek", "ttl": 120, "retry": 120 },
-  "labels": { "balance": "余", "turns": "轮", "peak": "◉ 高峰", "offpeak": "○ 平峰" },
-  "show": { "session_name": true, "cache_hit": true, "balance": true, "token_rate": true },
+  "labels": { "balance": "余", "turns": "轮", "peak": "◉ 高峰", "offpeak": "○ 平峰", "compact_hint": "slow {s}s -> /compact" },
+  "show": { "session_name": true, "cache_hit": true, "balance": true, "token_rate": true, "compact_hint": true },
+  "compact_hint": { "floor_tokens": 180000, "slow_seconds": 20, "window": 5, "min_out": 100, "max_out": 1000 },
   "rate_mode": "turn"
 }
 ```
@@ -100,7 +101,9 @@ Everything is optional. The script merges (in order) the first file it finds amo
 | `balance.url` | `{base}` expands to `ANTHROPIC_BASE_URL` minus its `/anthropic` tail. |
 | `balance.format` | `"deepseek"` reads `balance_infos[0].total_balance`; `"path"` reads a dot path from `balance.path` (e.g. `"data.credits"`). |
 | `balance.ttl` / `retry` | Seconds between refreshes / after a failure. Fetches happen in a detached child process, never on the render path. |
-| `labels` | Any text, so you can run it in any language. |
+| `labels` | Any text, so you can run it in any language. `labels.compact_hint` accepts `{s}` for the median latency in seconds. |
+| `show.compact_hint` | Show the speed-based compaction hint segment (default `true`). |
+| `compact_hint` | Speed trigger: when the rolling median latency of the last `window` valid turns (output tokens in `[min_out, max_out]`) exceeds `slow_seconds` for two consecutive windows and context ≥ `floor_tokens`, append a red hint. The same rule is read by the optional `UserPromptSubmit` hook from `state.json`. |
 | `rate_mode` | `turn` (last request) or `avg` (session mean; needs `cost.total_api_duration_ms`). |
 
 ### DeepSeek
@@ -160,11 +163,11 @@ Python 3.8+. No third-party packages. Works on Linux, macOS, and Windows — inc
 ## Development
 
 ```bash
-python3 tests/test_statusline.py   # 25 assertions, stdlib only
+python3 tests/test_statusline.py   # 31 assertions, stdlib only
 python3 docs/make_demo.py          # regenerates docs/demo.svg from a sample run
 ```
 
-The tests cover message deduplication, peak multipliers, weekend and public-holiday handling, token rate, compact vs pretty-printed transcripts, context math (including the 2.1.336+ auto-compact-window payload), the five balance-extrapolation edge cases, and "never print a traceback into the status line".
+The tests cover message deduplication, peak multipliers, weekend and public-holiday handling, token rate, compact vs pretty-printed transcripts, context math (including the 2.1.336+ auto-compact-window payload), the speed-based compaction hint (state ring, trigger, silence guards), the five balance-extrapolation edge cases, and "never print a traceback into the status line".
 
 ## License
 

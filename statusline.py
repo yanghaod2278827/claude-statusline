@@ -77,10 +77,20 @@ DEFAULT_CONFIG = {
     'balance': None,
     # {  'url': '{base}/user/balance', 'format': 'deepseek', 'ttl': 120, 'retry': 120 }
 
-    'labels': {'balance': 'bal', 'turns': 'turns', 'peak': '◉ peak', 'offpeak': '○ off-peak'},
-    'show': {'session_name': True, 'cache_hit': True, 'balance': True, 'token_rate': True},
+    'labels': {'balance': 'bal', 'turns': 'turns', 'peak': '◉ peak', 'offpeak': '○ off-peak',
+               'compact_hint': 'slow {s}s -> /compact'},
+    'show': {'session_name': True, 'cache_hit': True, 'balance': True, 'token_rate': True,
+             'compact_hint': True},
     # 'turn' = most recent request; 'avg' = session mean (needs cost payload)
     'rate_mode': 'turn',
+
+    # Speed-based compaction hint. When the median latency of the most recent
+    # `window` valid turns (output tokens in [min_out, max_out]) exceeds
+    # `slow_seconds`, for two consecutive windows, and the context is at least
+    # `floor_tokens`, append a reminder segment. Read by the UserPromptSubmit
+    # hook (~/.claude/hooks/compact_hint.py) from the ring buffer in state.json.
+    'compact_hint': {'floor_tokens': 180000, 'slow_seconds': 20.0,
+                     'window': 5, 'min_out': 100, 'max_out': 1000},
 }
 
 # ANSI
@@ -154,8 +164,10 @@ def fresh():
             'tok': 0, 'ctx': 0, 'turns': 0, 'ts': '',
             'cacheHit': 0, 'cacheMiss': 0,
             # token-rate bookkeeping: cumulative output, last user timestamp,
-            # and the output/duration of the most recent completed turn
-            'outTok': 0, 'lastUser': '', 'lastOut': 0, 'lastMs': 0,
+            # and the output/duration of the most recent completed turn.
+            # `lat` keeps the last 10 valid turns as [output_tokens, ms] so
+            # the speed-based compaction hint can use a rolling median.
+            'outTok': 0, 'lastUser': '', 'lastOut': 0, 'lastMs': 0, 'lat': [],
             # balance extrapolation anchor: value of `cny` when the current
             # cached truth was fetched — see balance_section()
             'balBase': None, 'balTs': 0}
@@ -285,6 +297,7 @@ def scan(path, st, cfg):
     out_tok = st.get('outTok', 0)
     last_user = st.get('lastUser', '')
     last_out, last_ms = st.get('lastOut', 0), st.get('lastMs', 0)
+    lat_ring = list(st.get('lat') or [])
 
     for line in chunk.split(b'\n'):
         # user / tool_result records mark the start of a new turn. Only the
@@ -345,6 +358,8 @@ def scan(path, st, cfg):
                 ms = 0
             if ms >= 400 and n_out >= 50 and n_out * 1000.0 / ms <= 1500:
                 last_out, last_ms = n_out, ms
+                lat_ring.append([n_out, int(round(ms))])
+                lat_ring = lat_ring[-10:]
 
         cache_hit += n_hit
         cache_miss += n_in
@@ -366,7 +381,7 @@ def scan(path, st, cfg):
                'peak': peak, 'off': off, 'tok': tok, 'ctx': ctx, 'turns': turns,
                'cacheHit': cache_hit, 'cacheMiss': cache_miss, 'ts': last_ts,
                'outTok': out_tok, 'lastUser': last_user,
-               'lastOut': last_out, 'lastMs': last_ms})
+               'lastOut': last_out, 'lastMs': last_ms, 'lat': lat_ring})
     return st
 
 
@@ -534,6 +549,44 @@ def bar(pct, width=10):
     return '█' * full + '░' * (width - full)
 
 
+def median(xs):
+    s = sorted(xs)
+    n = len(s)
+    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2.0
+
+
+def compact_hint_seconds(samples, ctx, cfg):
+    """Speed-triggered compaction hint.
+
+    `samples` is the ring buffer of [output_tokens, latency_ms] pairs. Returns
+    the current-window median latency in seconds when the trigger is armed,
+    else None. Armed = context >= floor_tokens, output tokens inside
+    [min_out, max_out], and the rolling median latency of the last `window`
+    valid turns exceeds slow_seconds for two consecutive windows.
+    """
+    ch = cfg.get('compact_hint') or {}
+    if (ctx or 0) < int(ch.get('floor_tokens', 180000)):
+        return None
+    win = int(ch.get('window', 5))
+    lo, hi = int(ch.get('min_out', 100)), int(ch.get('max_out', 1000))
+    vals = []
+    for item in (samples or []):
+        try:
+            out, ms = item
+        except (TypeError, ValueError):
+            continue
+        if lo <= out <= hi and ms > 0:
+            vals.append(ms / 1000.0)
+    if len(vals) < win + 1:
+        return None
+    cur = median(vals[-win:])
+    prev = median(vals[-(win + 1):-1])
+    thr = float(ch.get('slow_seconds', 20.0))
+    if cur > thr and prev > thr:
+        return cur
+    return None
+
+
 def money(cfg, amount):
     cur = cfg.get('currency') or {}
     sym = cur.get('symbol', '$')
@@ -695,6 +748,15 @@ def main():
         f'{DIM}{fmt_tok(st.get("tok", 0))} tok · {st.get("turns", 0)} {labels["turns"]}{RESET}',
         f'{c}ctx {ctx_abs}{bar(pct)} {pct_s}%{RESET}',
     ]
+    if show.get('compact_hint', True):
+        hint_s = compact_hint_seconds(st.get('lat'), used_tok, cfg)
+        if hint_s is not None:
+            lbl = labels.get('compact_hint') or DEFAULT_CONFIG['labels']['compact_hint']
+            try:
+                hint_txt = lbl.format(s=f'{hint_s:.0f}')
+            except (KeyError, IndexError, ValueError):
+                hint_txt = str(lbl)
+            tail.append(f'{RED}{BOLD}{hint_txt}{RESET}')
     if show.get('cache_hit', True) and ratio is not None:
         hp = ratio * 100
         hc = GREEN if hp >= 95 else (YELLOW if hp >= 80 else RED)
